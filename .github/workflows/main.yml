@@ -1,0 +1,30 @@
+name: Deploy Frontend to Contabo
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd /root/codes/Titan
+            git pull origin main
+            
+            # Load NVM and force version 22
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+            nvm use v18.20.8
+
+            npm install
+            npm run build
+            
+            # Use the absolute path for PM2
+            /root/.nvm/versions/node/v18.20.8/bin/pm2 restart titan
