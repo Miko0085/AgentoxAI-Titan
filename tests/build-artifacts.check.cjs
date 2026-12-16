@@ -1,0 +1,15 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const root = path.resolve(__dirname,"..","build");
+const html = fs.readFileSync(path.join(root,"index.html"),"utf8");
+assert.ok(!html.includes("%PUBLIC_URL%") && !html.includes("/src/index.jsx"));
+const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m=>m[1]);
+assert.ok(assets.some(p=>p.endsWith(".js")));
+for (const asset of assets) assert.ok(fs.existsSync(path.join(root,asset.slice(1))),asset);
+for (const name of ["sw.js","manifest.json","agentox-fav.png"]) assert.ok(fs.existsSync(path.join(root,name)),name);
+assert.ok(fs.readFileSync(path.join(root,"sw.js"),"utf8").includes("notificationclick"));
+const walk = dir => fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
+for (const file of walk(root)) assert.ok(!file.endsWith(".map") && !path.basename(file).startsWith(".env"),file);
+console.log("Build artifact checks PASS");
