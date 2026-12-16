@@ -20,3 +20,6 @@ npm run build
 ```
 
 These are not a claim that tests ran. Review lifecycle scripts before any non-isolated installation. No existing deployment workflow is changed. Live Twilio validation, real PostgreSQL TLS verification, user session work, SMS, iPhone, dependency audit and remaining security tests are release blockers.
+
+## Local QA evidence — 2026-12-16
+Owner-provided console output for 1e7ab7c5362616a2c33859eb8b583eecf0a13a38, Node 24.15.0: npm ci completed, 6/7 tests passed, Twilio signing test failed because getExpectedTwilioSignature was not exported by installed SDK; React build succeeded. npm audit reported 115 vulnerable package entries (8 critical, 36 high, 62 moderate, 9 low). No automatic force fix. Corrected test uses an independent HMAC fixture while retaining actual SDK validateRequest. Re-run required. This is not a CI result or production approval.

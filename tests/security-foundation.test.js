@@ -49,7 +49,10 @@ test("real Twilio signing verifies valid body and rejects tampering", () => {
   const origin = "https://dialer.example.test";
   const body = { AccountSid: "ACtest", From: "+12025550100", To: "+12025550101" };
   const path = "/voice/incoming";
-  const signature = twilio.getExpectedTwilioSignature(authToken, origin + path, body);
+  // Independently sign the fixture; the pinned SDK does not export a signing helper.
+  const input = origin + path + Object.keys(body).sort().map(key => key + body[key]).join("");
+  const signature = require("node:crypto").createHmac("sha1", authToken).update(input).digest("base64");
+  assert.equal(typeof twilio.validateRequest, "function");
   const middleware = requireTwilioSignature({ validateRequest: twilio.validateRequest, origin, authToken, accountSid: body.AccountSid });
   for (const [params, expected] of [[body,200],[{...body,To:"+12025550102"},403]]) {
     let status=200, next=false;
