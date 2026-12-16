@@ -1,6 +1,7 @@
 const config = require("./config");
 const express = require("express");
 const path = require("path");
+const { safeErrorHandler, mountFrontend } = require("./http-security");
 const { requireTwilioSignature } = require("./security");
 const twilio = require("twilio");
 const { voiceToken } = require("./tokens");
@@ -25,51 +26,18 @@ webpush.setVapidDetails(
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false }));
-app.use(express.json({ limit: "32kb", inflate: false }));
+app.set("trust proxy", false);
 app.use((req, res, next) => {
   if (/^\/(auth|titan-api|voice)(\/|$)/.test(req.path)) res.set("Cache-Control", "no-store");
   next();
 });
+app.use(express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false }));
+app.use(express.json({ limit: "32kb", inflate: false }));
 const verifyTwilio = requireTwilioSignature({
   validateRequest: twilio.validateRequest,
   authToken: config.twilio.authToken,
   origin: config.publicOrigin,
   accountSid: config.twilio.accountSid
-});
-
-// ---- Allowlist middleware — block all unknown paths ----
-// Only let through explicitly defined paths; everything else → 404
-const ALLOWED_PREFIXES = [
-  "/auth/",
-  "/titan-api/",
-  "/voice",
-  "/chat/token",
-  "/video/token",
-  "/voice/token",
-  "/vapid-public-key",
-];
-app.use((req, res, next) => {
-  // Always allow static files in production and root
-  if (
-    req.method === "GET" &&
-    (req.path === "/" ||
-      req.path.startsWith("/static/") ||
-      req.path.endsWith(".html") ||
-      req.path.endsWith(".js") ||
-      req.path.endsWith(".css") ||
-      req.path.endsWith(".ico") ||
-      req.path.endsWith(".json") ||
-      req.path.endsWith(".png") ||
-      req.path.endsWith(".svg"))
-  ) {
-    return next();
-  }
-  const allowed = ALLOWED_PREFIXES.some((p) => req.path.startsWith(p));
-  if (!allowed) {
-    return res.status(404).json({ error: "Not found" });
-  }
-  next();
 });
 
 // ---- Auth ----
@@ -174,7 +142,7 @@ app.post("/voice/incoming/complete", verifyTwilio, async (req, res) => {
       console.log(`[push] Sent missed-call notification to ${subs.length} subscriber(s)`);
     }
   } catch (err) {
-    console.error("[/voice/incoming/complete] Failed to log call:", err.message);
+    console.error("[voice] Failed to log call");
   }
 
   const response = new VoiceResponse();
@@ -191,10 +159,8 @@ app.post("/voice/incoming/complete", verifyTwilio, async (req, res) => {
 
 // ---- Serve React production build ----
 const buildPath = path.join(__dirname, "..", "build");
-app.use(express.static(buildPath));
-app.get("*", (req, res) => {
-  res.sendFile(path.join(buildPath, "index.html"));
-});
+mountFrontend(app, buildPath);
+app.use(safeErrorHandler);
 
 // ---- Start server after DB init ----
 dbInit()
@@ -204,6 +170,6 @@ dbInit()
     );
   })
   .catch((err) => {
-    console.error("DB init failed:", err.message);
+    console.error("DB init failed");
     process.exit(1);
   });

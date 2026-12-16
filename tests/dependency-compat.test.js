@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const twilio = require("twilio");
 const express = require("express");
+const { safeErrorHandler } = require("../server/http-security");
 const { voiceToken } = require("../server/tokens");
 const { requireTwilioSignature } = require("../server/security");
 
@@ -58,6 +59,7 @@ test("real Express parser and SDK verification reject invalid signatures and ove
   const signature=crypto.createHmac("sha1",authToken).update(input).digest("base64");
   app.post(path,requireTwilioSignature({validateRequest:twilio.validateRequest,authToken,origin,accountSid:body.AccountSid}),
     (req,res)=>res.status(204).end());
+  app.use(safeErrorHandler);
   const server=app.listen(0,"127.0.0.1");
   await new Promise((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -67,5 +69,7 @@ test("real Express parser and SDK verification reject invalid signatures and ove
   assert.equal((await post(new URLSearchParams({...body,To:"+12025550102"}),signature)).status,403);
   assert.equal((await post(new URLSearchParams(body),"invalid")).status,403);
   assert.equal((await post(JSON.stringify(body),signature,"application/json")).status,403);
-  assert.equal((await post("data="+"a".repeat(17000),signature)).status,413);
+  const oversized = await post("data="+"a".repeat(17000),signature);
+  assert.equal(oversized.status,413);
+  assert.deepEqual(await oversized.json(), { error: "Request too large" });
 });

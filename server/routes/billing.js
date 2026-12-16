@@ -52,11 +52,6 @@ router.get("/", async (req, res) => {
         const account =
             accountData.status === "fulfilled" ? accountData.value : {};
 
-        // Log raw response in development for debugging
-        if (process.env.NODE_ENV !== "production") {
-            console.log("Twilio balance raw:", balance);
-        }
-
         res.json({
             balance: balance.balance ?? null,
             currency: balance.currency ?? "USD",
@@ -66,7 +61,7 @@ router.get("/", async (req, res) => {
             dateCreated: account.date_created ?? null,
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 

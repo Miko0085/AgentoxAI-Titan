@@ -10,7 +10,7 @@ router.get("/", async (req, res) => {
         );
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
@@ -23,7 +23,7 @@ router.get("/lookup/:phone", async (req, res) => {
         );
         res.json(rows[0] || null);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
@@ -38,7 +38,7 @@ router.post("/", async (req, res) => {
         );
         res.status(201).json(rows[0]);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
@@ -54,7 +54,7 @@ router.put("/:id", async (req, res) => {
         if (!rows.length) return res.status(404).json({ error: "Not found" });
         res.json(rows[0]);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
@@ -64,7 +64,7 @@ router.delete("/:id", async (req, res) => {
         await pool.query("DELETE FROM contacts WHERE id = $1", [req.params.id]);
         res.json({ deleted: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 

@@ -44,3 +44,27 @@ Owner-provided local QA log on security-hardening-001 after tranche 2: 9/9 secur
 Twilio Node SDK 4+ requires identity at AccessToken construction; version 6 requires Node >=20. See https://github.com/twilio/twilio-node/blob/main/UPGRADE.md. The code now passes identity and TTL in constructor options and retains no outgoing grant. Express built-in JSON/form parsers replace the direct body-parser import; compressed request bodies are rejected. Added dependency compatibility tests for Voice tokens, TwiML and signed requests through real Express parser. New tests/build pending.
 
 Dependency candidates must be generated on an isolated local worktree, using actual npm registry metadata. No hand-edited lockfile, no automatic audit fix, no lifecycle scripts. First upgrade direct Express within major 4 (avoid Express 5 routing changes), Twilio server SDK within major 6; move both to runtime dependencies, remove direct body-parser (Express still uses it transitively). Keep frontend/Voice SDK unchanged in this step. Select exact versions from local registry and verify fresh lockfile via npm ci, audit and tests; do not treat latest version as proof of safety. Existing deploy workflow uses Node 18 and is incompatible with Twilio 6; do not deploy, migrate runtime separately. Registry DNS unavailable in agent runtime. Manifest and lock remain unchanged in this preparation commit; candidate update not yet applied or verified.
+
+## SEC-06-FRONTEND-MODERNIZATION-001 — staged migration (2026-12-16)
+
+Accepted owner QA: Express 4.22.3 + Twilio 6.4.1, 13/13 tests PASS, exit code 0; CRA build PASS (100.25 kB JS gzip, 4.12 kB CSS). Full audit 103 (7 critical, 31 high, 59 moderate, 6 low), omit-dev 101 (CRA still classified as runtime). Accepted dependency commit 1bbf56adcc24f5332eb1ead9a3ebcf88609a2253. No real Twilio calls or PostgreSQL integration.
+
+This preparation commit retains a coherent existing CRA manifest/lock. It adds safe HTTP error handling and an allowlisted static frontend mount (CRA and Vite output), explicit trust proxy=false, removes raw route error responses and raw billing/DB diagnostics, and adds offline regression checks. New tests pending. Build folder remains build.
+
+Run the reviewed one-time migration script only in a clean detached QA worktree without credentials:
+```powershell
+node scripts/prepare-frontend-modernization.cjs --apply
+npm install --save-dev --save-exact --package-lock-only --ignore-scripts react@19 react-dom@19 vite@8 @vitejs/plugin-react@6 vitest@4 jsdom@latest
+npm ci --ignore-scripts
+npm run test:security
+npm run test:frontend
+npm run build
+npm run test:build
+npm ls proxy-addr --all
+npm audit --omit=dev
+npm audit
+git status --short
+```
+Check each native command exit code before continuing; audit nonzero indicates findings or failure, not necessarily execution failure. Review registry metadata, exact resolved versions and lock diff, including lifecycle scripts and integrity. Do not force audit fix or use production secrets. Do not commit/push until QA review. The script renames JSX files, replaces CRA entry with createRoot, preserves CSS/components and push-only service worker, pins current runtime packages from tested lock, moves bundled Voice SDK and React to build-only dependencies, removes unused Meyda/util/direct JWT and legacy dev tooling, uses Node watch and Vite 8. No blanket SPA fallback; only root and known static assets (no URL-based routes). No strict mode introduced; separate browser/iPhone QA still required. Vite dev server is loopback-only; for full API testing use isolated server with matching PUBLIC_ORIGIN and HTTPS where required. No proxy trust enabled. proxy-addr override 2.0.8 addresses GHSA-jqcg-44mw-7w3h per Express September 2026 advisory; verify resolution and fresh audit, no assumption all vulnerabilities fixed.
+
+Existing deployment workflow still uses Node 18 and is NOT approved. Build tooling must be installed before build, then runtime-only dependencies installed in deployment artifact. No deploy/merge, real traffic or credentials. LOCAL-CLEANUP-001: after final QA, approved reconciliation and owner approval, inventory worktrees and temporary files; remove only known LEGION QA worktrees after ensuring clean/pushed, retain main local checkout and evidence; never touch MOLINA or other projects. No cleanup now.
