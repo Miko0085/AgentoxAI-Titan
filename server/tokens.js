@@ -6,7 +6,8 @@ const generateToken = config => {
   return new AccessToken(
     config.twilio.accountSid,
     config.twilio.apiKey,
-    config.twilio.apiSecret
+    config.twilio.apiSecret,
+    { ttl: 900 }
   );
 };
 
@@ -34,17 +35,8 @@ const videoToken = (identity, room, config) => {
 };
 
 const voiceToken = (identity, config) => {
-  let voiceGrant;
-  if (typeof config.twilio.outgoingApplicationSid !== "undefined") {
-    voiceGrant = new VoiceGrant({
-      outgoingApplicationSid: config.twilio.outgoingApplicationSid,
-      incomingAllow: config.twilio.incomingAllow
-    });
-  } else {
-    voiceGrant = new VoiceGrant({
-      incomingAllow: config.twilio.incomingAllow
-    });
-  }
+  // SEC-02: no outgoing grant until outbound authorization and cost limits are implemented.
+  const voiceGrant = new VoiceGrant({ incomingAllow: config.twilio.incomingAllow });
   const token = generateToken(config);
   token.addGrant(voiceGrant);
   token.identity = identity;

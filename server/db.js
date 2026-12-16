@@ -1,10 +1,7 @@
 const { Pool } = require("pg");
-const config = require("./config");
+const { databaseOptions } = require("./security");
 
-const pool = new Pool({
-  connectionString: config.databaseUrl,
-  ssl: { rejectUnauthorized: false }
-});
+const pool = new Pool(databaseOptions(process.env));
 
 const init = async () => {
   await pool.query(`

@@ -2,8 +2,9 @@ const config = require("./config");
 const express = require("express");
 const path = require("path");
 const bodyParser = require("body-parser");
-const pino = require("express-pino-logger")();
-const { chatToken, videoToken, voiceToken } = require("./tokens");
+const { requireTwilioSignature } = require("./security");
+const twilio = require("twilio");
+const { voiceToken } = require("./tokens");
 const { VoiceResponse } = require("twilio").twiml;
 const { pool, init: dbInit } = require("./db");
 const { router: authRouter, requireAuth } = require("./auth");
@@ -22,9 +23,19 @@ webpush.setVapidDetails(
 );
 
 const app = express();
-app.use(bodyParser.urlencoded({ extended: false }));
-app.use(bodyParser.json());
-app.use(pino);
+app.disable("x-powered-by");
+app.use(bodyParser.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100 }));
+app.use(bodyParser.json({ limit: "32kb" }));
+app.use((req, res, next) => {
+  if (/^\/(auth|titan-api|voice)(\/|$)/.test(req.path)) res.set("Cache-Control", "no-store");
+  next();
+});
+const verifyTwilio = requireTwilioSignature({
+  validateRequest: twilio.validateRequest,
+  authToken: config.twilio.authToken,
+  origin: config.publicOrigin,
+  accountSid: config.twilio.accountSid
+});
 
 // ---- Allowlist middleware — block all unknown paths ----
 // Only let through explicitly defined paths; everything else → 404
@@ -82,32 +93,26 @@ const sendTokenResponse = (token, res) => {
 };
 
 app.get("/voice/token", requireAuth, (req, res) => {
-  const identity = req.query.identity;
+  const identity = config.twilio.identity;
   const token = voiceToken(identity, config);
   sendTokenResponse(token, res);
 });
 
 app.post("/voice/token", requireAuth, (req, res) => {
-  const identity = req.body.identity;
+  const identity = config.twilio.identity;
   const token = voiceToken(identity, config);
   sendTokenResponse(token, res);
 });
 
-// These two are called by Twilio (no user auth - protected by Twilio's webhook security)
-app.post("/voice", (req, res) => {
-  const To = req.body.To;
+// Outbound calling is deliberately blocked until SEC-02 authorization and spend controls exist.
+app.post("/voice", verifyTwilio, (req, res) => {
   const response = new VoiceResponse();
-  const dial = response.dial({ callerId: config.twilio.callerId });
-  dial.number(To);
-  res.set("Content-Type", "text/xml");
-  res.send(response.toString());
+  response.hangup();
+  res.type("text/xml").send(response.toString());
 });
 
-app.post("/voice/incoming", (req, res) => {
-  // Build absolute callback URL — Twilio requires a full URL for 'action'
-  const proto = req.headers["x-forwarded-proto"] || req.protocol;
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  const callbackUrl = `${proto}://${host}/voice/incoming/complete`;
+app.post("/voice/incoming", verifyTwilio, (req, res) => {
+  const callbackUrl = config.publicOrigin + "/voice/incoming/complete";
 
   const response = new VoiceResponse();
   const dial = response.dial({
@@ -122,7 +127,7 @@ app.post("/voice/incoming", (req, res) => {
   res.send(response.toString());
 });
 
-app.post("/voice/incoming/complete", async (req, res) => {
+app.post("/voice/incoming/complete", verifyTwilio, async (req, res) => {
   const dialStatus = req.body.DialCallStatus;
   const callerPhone = req.body.From || "Unknown";
   const duration = parseInt(req.body.DialCallDuration || "0", 10);
@@ -163,7 +168,7 @@ app.post("/voice/incoming/complete", async (req, res) => {
             pool.query("DELETE FROM push_subscriptions WHERE endpoint = $1", [sub.endpoint])
               .catch(() => { });
           } else {
-            console.error("[push] Failed to send to", sub.endpoint, err.message);
+            console.error("[push] Notification delivery failed");
           }
         })
       );
