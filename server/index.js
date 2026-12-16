@@ -7,7 +7,9 @@ const twilio = require("twilio");
 const { voiceToken } = require("./tokens");
 const { VoiceResponse } = require("twilio").twiml;
 const { pool, init: dbInit } = require("./db");
-const { router: authRouter, requireAuth } = require("./auth");
+const { createAuth } = require("./auth");
+const { createSessionStore } = require("./session-store");
+const { router: authRouter, requireAuth } = createAuth({ config, store: createSessionStore(pool) });
 const contactsRouter = require("./routes/contacts");
 const callLogsRouter = require("./routes/callLogs");
 const billingRouter = require("./routes/billing");
@@ -75,11 +77,12 @@ app.use((req, res, next) => {
 app.use("/auth", authRouter);
 
 // ---- Protected API routes (prefix: /titan-api) ----
-app.use("/titan-api/contacts", requireAuth, contactsRouter);
-app.use("/titan-api/call-logs", requireAuth, callLogsRouter);
-app.use("/titan-api/billing", requireAuth, billingRouter);
-app.use("/titan-api/sms", requireAuth, smsRouter);
-app.use("/titan-api/push-subscription", requireAuth, pushSubscriptionsRouter);
+app.use("/titan-api", requireAuth);
+app.use("/titan-api/contacts", contactsRouter);
+app.use("/titan-api/call-logs", callLogsRouter);
+app.use("/titan-api/billing", billingRouter);
+app.use("/titan-api/sms", smsRouter);
+app.use("/titan-api/push-subscription", pushSubscriptionsRouter);
 
 // ---- Public VAPID key endpoint (needed by frontend to subscribe) ----
 app.get("/vapid-public-key", (req, res) => {
@@ -92,11 +95,7 @@ const sendTokenResponse = (token, res) => {
   res.send(JSON.stringify({ token: token.toJwt() }));
 };
 
-app.get("/voice/token", requireAuth, (req, res) => {
-  const identity = config.twilio.identity;
-  const token = voiceToken(identity, config);
-  sendTokenResponse(token, res);
-});
+app.get("/voice/token", (req, res) => res.status(405).set("Allow", "POST").json({ error: "Use POST" }));
 
 app.post("/voice/token", requireAuth, (req, res) => {
   const identity = config.twilio.identity;

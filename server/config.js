@@ -1,11 +1,12 @@
 const { required, publicOrigin } = require("./security");
 const env = process.env;
-const jwtSecret = required(env, "JWT_SECRET");
-if (Buffer.byteLength(jwtSecret) < 32 || jwtSecret === "changeme-use-strong-secret") {
-  throw new Error("JWT_SECRET must be a randomly generated secret of at least 32 bytes");
+const sessionSecret = required(env, "SESSION_SECRET");
+if (!/^[a-fA-F0-9]{64}$/.test(sessionSecret)) {
+  throw new Error("SESSION_SECRET must be 32 random bytes encoded as 64 hex characters");
 }
 const password = required(env, "APP_PASSWORD");
-if (password.length < 16) throw new Error("APP_PASSWORD must be at least 16 characters");
+if (password.length < 16 || password.length > 1024) throw new Error("APP_PASSWORD must contain 16–1024 characters");
+if (required(env, "APP_USERNAME").length > 256) throw new Error("APP_USERNAME too long");
 
 module.exports = {
   publicOrigin: publicOrigin(required(env, "PUBLIC_ORIGIN"), env),
@@ -23,7 +24,7 @@ module.exports = {
   auth: {
     username: required(env, "APP_USERNAME"),
     password,
-    jwtSecret
+    sessionSecret
   },
   vapid: {
     publicKey: required(env, "VAPID_PUBLIC_KEY"),

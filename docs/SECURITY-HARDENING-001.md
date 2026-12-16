@@ -23,3 +23,16 @@ These are not a claim that tests ran. Review lifecycle scripts before any non-is
 
 ## Local QA evidence — 2026-12-16
 Owner-provided console output for 1e7ab7c5362616a2c33859eb8b583eecf0a13a38, Node 24.15.0: npm ci completed, 6/7 tests passed, Twilio signing test failed because getExpectedTwilioSignature was not exported by installed SDK; React build succeeded. npm audit reported 115 vulnerable package entries (8 critical, 36 high, 62 moderate, 9 low). No automatic force fix. Corrected test uses an independent HMAC fixture while retaining actual SDK validateRequest. Re-run required. This is not a CI result or production approval.
+
+## Tranche 2 — authentication (development only)
+
+SEC-03: PostgreSQL-backed opaque 256-bit sessions, HMAC digests only at rest, strict Secure HttpOnly host-only cookies, absolute 8-hour expiry, server revocation, session rotation on login, exact Origin check for unsafe methods, old bearer JWTs rejected, DB failure closed. Frontend uses /auth/session and cookie-based API calls. SESSION_SECRET replaces JWT_SECRET; generate with node -p "require('crypto').randomBytes(32).toString('hex')". Use a fresh secret in isolated environments. Old browser JWTs are removed; existing users must sign in again. Changing operator username/password or SESSION_SECRET invalidates old sessions. Do not copy production credentials.
+
+Login attempts use a single persistent atomic bucket: 10 attempts per 15 minutes across the deployment. This avoids proxy-IP spoofing and unbounded per-IP state, but permits temporary login denial by a hostile client; edge/per-IP controls remain necessary. All attempts count, including successful ones. Fixed windows allow bursts across the boundary. Single configured operator only; shared business tables and push subscriptions remain unscoped. No multi-user enablement until isolation is implemented. Logout revokes the app session, not already issued Twilio Voice access tokens; their TTL remains 15 minutes. Token refresh and push subscription revocation remain open. No outgoing calls enabled. No deployment.
+
+Run from isolated checkout:
+```powershell
+node --test tests/security-foundation.test.js tests/auth-session.test.js
+npm run build
+```
+HTTP tests use a loopback server and mock session store; no external calls. PostgreSQL schema, concurrency, expiry and rate window still need real isolated database tests. No updated test results claimed before execution.
