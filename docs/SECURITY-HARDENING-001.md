@@ -36,3 +36,11 @@ node --test tests/security-foundation.test.js tests/auth-session.test.js
 npm run build
 ```
 HTTP tests use a loopback server and mock session store; no external calls. PostgreSQL schema, concurrency, expiry and rate window still need real isolated database tests. No updated test results claimed before execution.
+
+## Tranche 3 — dependency migration preparation (2026-12-16)
+
+Owner-provided local QA log on security-hardening-001 after tranche 2: 9/9 security tests PASS (including actual Twilio signature fixture), 0 skipped, elapsed 2343 ms; frontend build PASS, JS gzip 100.25 kB and CSS gzip 4.12 kB; working tree clean/up to date. Log excerpt does not contain an explicit SHA; expected revision was e6add268790d1e6a9193a8292e249d292dc357b1. No PostgreSQL or real Twilio integration was exercised.
+
+Twilio Node SDK 4+ requires identity at AccessToken construction; version 6 requires Node >=20. See https://github.com/twilio/twilio-node/blob/main/UPGRADE.md. The code now passes identity and TTL in constructor options and retains no outgoing grant. Express built-in JSON/form parsers replace the direct body-parser import; compressed request bodies are rejected. Added dependency compatibility tests for Voice tokens, TwiML and signed requests through real Express parser. New tests/build pending.
+
+Dependency candidates must be generated on an isolated local worktree, using actual npm registry metadata. No hand-edited lockfile, no automatic audit fix, no lifecycle scripts. First upgrade direct Express within major 4 (avoid Express 5 routing changes), Twilio server SDK within major 6; move both to runtime dependencies, remove direct body-parser (Express still uses it transitively). Keep frontend/Voice SDK unchanged in this step. Select exact versions from local registry and verify fresh lockfile via npm ci, audit and tests; do not treat latest version as proof of safety. Existing deploy workflow uses Node 18 and is incompatible with Twilio 6; do not deploy, migrate runtime separately. Registry DNS unavailable in agent runtime. Manifest and lock remain unchanged in this preparation commit; candidate update not yet applied or verified.

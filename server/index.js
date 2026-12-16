@@ -1,7 +1,6 @@
 const config = require("./config");
 const express = require("express");
 const path = require("path");
-const bodyParser = require("body-parser");
 const { requireTwilioSignature } = require("./security");
 const twilio = require("twilio");
 const { voiceToken } = require("./tokens");
@@ -26,8 +25,8 @@ webpush.setVapidDetails(
 
 const app = express();
 app.disable("x-powered-by");
-app.use(bodyParser.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100 }));
-app.use(bodyParser.json({ limit: "32kb" }));
+app.use(express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false }));
+app.use(express.json({ limit: "32kb", inflate: false }));
 app.use((req, res, next) => {
   if (/^\/(auth|titan-api|voice)(\/|$)/.test(req.path)) res.set("Cache-Control", "no-store");
   next();
