@@ -16,7 +16,7 @@ router.get("/", async (req, res) => {
     `);
         res.json(rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
@@ -41,7 +41,7 @@ router.post("/", async (req, res) => {
         );
         res.status(201).json(rows[0]);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import Phone from "./Phone";
 import TabNav from "./components/TabNav";
 import RecentCalls from "./screens/RecentCalls";
@@ -49,13 +49,23 @@ const completePushSubscription = async () => {
 };
 
 const App = () => {
-  const [authed, setAuthed] = useState(isAuthenticated());
+  const [authed, setAuthed] = useState(null);
+  const [sessionError, setSessionError] = useState("");
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("keypad");
   const [contacts, setContacts] = useState([]);
   const [dialNumber, setDialNumber] = useState(null);
-  const identity = "AgentoxAI";
+  useEffect(() => {
+    let active = true;
+    isAuthenticated().then(value => { if (active) setAuthed(value); })
+      .catch(() => { if (active) setSessionError("Session check unavailable. Reload to retry."); });
+    return () => { active = false; };
+  }, []);
+
+  const handleLogout = () => {
+    logout().catch(() => setSessionError("Sign out failed. Please retry."));
+  };
 
   const handleLogin = () => {
     setAuthed(true);
@@ -67,16 +77,14 @@ const App = () => {
     // synchronous call stack as the button tap — must come before any async work
     requestNotificationPermission();
 
-    fetchVoiceToken(identity)
+    fetchVoiceToken()
       .then(({ token }) => {
         setToken(token);
         setLoading(false);
         // Complete push subscription (doesn't need user gesture context)
         completePushSubscription();
         // Pre-load contacts cache for Recent screen
-        fetch("/titan-api/contacts", {
-          headers: { Authorization: `Bearer ${localStorage.getItem("titan_token")}` },
-        })
+        apiFetch("/contacts")
           .then((r) => r.json())
           .then(setContacts)
           .catch(() => { });
@@ -93,6 +101,10 @@ const App = () => {
     setDialNumber(null);
   }, []);
 
+  if (authed === null) {
+    return <div style={styles.page}><p style={{ color: "#fff" }}>{sessionError || "Checking session…"}</p>
+      {sessionError && <button onClick={() => window.location.reload()}>Retry</button>}</div>;
+  }
   if (!authed) {
     return <LoginScreen onLogin={handleLogin} />;
   }
@@ -101,6 +113,7 @@ const App = () => {
     return (
       <div style={styles.page}>
         <p style={styles.brand}>AgentoxAI Dialer</p>
+        {sessionError && <p role="alert" style={{ color: "#fff" }}>{sessionError}</p>}
         <button
           style={loading ? { ...styles.connectBtn, ...styles.connectBtnDisabled } : styles.connectBtn}
           onClick={handleConnect}
@@ -108,7 +121,7 @@ const App = () => {
         >
           {loading ? "Connecting…" : "Launch Dialer"}
         </button>
-        <button style={styles.logoutBtn} onClick={logout}>Sign Out</button>
+        <button style={styles.logoutBtn} onClick={handleLogout}>Sign Out</button>
       </div>
     );
   }
@@ -117,7 +130,8 @@ const App = () => {
     <div style={styles.page}>
       <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
         <p style={styles.brand}>AgentoxAI Dialer</p>
-        <button style={styles.logoutBtn} onClick={logout}>Sign Out</button>
+        {sessionError && <p role="alert" style={{ color: "#fff" }}>{sessionError}</p>}
+        <button style={styles.logoutBtn} onClick={handleLogout}>Sign Out</button>
       </div>
 
       <div className="softphone-shell">

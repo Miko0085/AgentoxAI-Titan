@@ -1,12 +1,11 @@
 const { Pool } = require("pg");
-const config = require("./config");
+const { databaseOptions } = require("./security");
+const { initSessions } = require("./session-store");
 
-const pool = new Pool({
-  connectionString: config.databaseUrl,
-  ssl: { rejectUnauthorized: false }
-});
+const pool = new Pool(databaseOptions(process.env));
 
 const init = async () => {
+  await initSessions(pool);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS contacts (
       id         SERIAL PRIMARY KEY,

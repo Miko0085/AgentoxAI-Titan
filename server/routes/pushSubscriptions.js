@@ -20,8 +20,7 @@ router.post("/", async (req, res) => {
         );
         res.status(201).json({ ok: true });
     } catch (err) {
-        console.error("[push-subscription] DB error:", err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 

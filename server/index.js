@@ -1,12 +1,15 @@
 const config = require("./config");
 const express = require("express");
 const path = require("path");
-const bodyParser = require("body-parser");
-const pino = require("express-pino-logger")();
-const { chatToken, videoToken, voiceToken } = require("./tokens");
+const { safeErrorHandler, mountFrontend } = require("./http-security");
+const { requireTwilioSignature } = require("./security");
+const twilio = require("twilio");
+const { voiceToken } = require("./tokens");
 const { VoiceResponse } = require("twilio").twiml;
 const { pool, init: dbInit } = require("./db");
-const { router: authRouter, requireAuth } = require("./auth");
+const { createAuth } = require("./auth");
+const { createSessionStore } = require("./session-store");
+const { router: authRouter, requireAuth } = createAuth({ config, store: createSessionStore(pool) });
 const contactsRouter = require("./routes/contacts");
 const callLogsRouter = require("./routes/callLogs");
 const billingRouter = require("./routes/billing");
@@ -22,53 +25,31 @@ webpush.setVapidDetails(
 );
 
 const app = express();
-app.use(bodyParser.urlencoded({ extended: false }));
-app.use(bodyParser.json());
-app.use(pino);
-
-// ---- Allowlist middleware — block all unknown paths ----
-// Only let through explicitly defined paths; everything else → 404
-const ALLOWED_PREFIXES = [
-  "/auth/",
-  "/titan-api/",
-  "/voice",
-  "/chat/token",
-  "/video/token",
-  "/voice/token",
-  "/vapid-public-key",
-];
+app.disable("x-powered-by");
+app.set("trust proxy", false);
 app.use((req, res, next) => {
-  // Always allow static files in production and root
-  if (
-    req.method === "GET" &&
-    (req.path === "/" ||
-      req.path.startsWith("/static/") ||
-      req.path.endsWith(".html") ||
-      req.path.endsWith(".js") ||
-      req.path.endsWith(".css") ||
-      req.path.endsWith(".ico") ||
-      req.path.endsWith(".json") ||
-      req.path.endsWith(".png") ||
-      req.path.endsWith(".svg"))
-  ) {
-    return next();
-  }
-  const allowed = ALLOWED_PREFIXES.some((p) => req.path.startsWith(p));
-  if (!allowed) {
-    return res.status(404).json({ error: "Not found" });
-  }
+  if (/^\/(auth|titan-api|voice)(\/|$)/.test(req.path)) res.set("Cache-Control", "no-store");
   next();
+});
+app.use(express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false }));
+app.use(express.json({ limit: "32kb", inflate: false }));
+const verifyTwilio = requireTwilioSignature({
+  validateRequest: twilio.validateRequest,
+  authToken: config.twilio.authToken,
+  origin: config.publicOrigin,
+  accountSid: config.twilio.accountSid
 });
 
 // ---- Auth ----
 app.use("/auth", authRouter);
 
 // ---- Protected API routes (prefix: /titan-api) ----
-app.use("/titan-api/contacts", requireAuth, contactsRouter);
-app.use("/titan-api/call-logs", requireAuth, callLogsRouter);
-app.use("/titan-api/billing", requireAuth, billingRouter);
-app.use("/titan-api/sms", requireAuth, smsRouter);
-app.use("/titan-api/push-subscription", requireAuth, pushSubscriptionsRouter);
+app.use("/titan-api", requireAuth);
+app.use("/titan-api/contacts", contactsRouter);
+app.use("/titan-api/call-logs", callLogsRouter);
+app.use("/titan-api/billing", billingRouter);
+app.use("/titan-api/sms", smsRouter);
+app.use("/titan-api/push-subscription", pushSubscriptionsRouter);
 
 // ---- Public VAPID key endpoint (needed by frontend to subscribe) ----
 app.get("/vapid-public-key", (req, res) => {
@@ -81,33 +62,23 @@ const sendTokenResponse = (token, res) => {
   res.send(JSON.stringify({ token: token.toJwt() }));
 };
 
-app.get("/voice/token", requireAuth, (req, res) => {
-  const identity = req.query.identity;
-  const token = voiceToken(identity, config);
-  sendTokenResponse(token, res);
-});
+app.get("/voice/token", (req, res) => res.status(405).set("Allow", "POST").json({ error: "Use POST" }));
 
 app.post("/voice/token", requireAuth, (req, res) => {
-  const identity = req.body.identity;
+  const identity = config.twilio.identity;
   const token = voiceToken(identity, config);
   sendTokenResponse(token, res);
 });
 
-// These two are called by Twilio (no user auth - protected by Twilio's webhook security)
-app.post("/voice", (req, res) => {
-  const To = req.body.To;
+// Outbound calling is deliberately blocked until SEC-02 authorization and spend controls exist.
+app.post("/voice", verifyTwilio, (req, res) => {
   const response = new VoiceResponse();
-  const dial = response.dial({ callerId: config.twilio.callerId });
-  dial.number(To);
-  res.set("Content-Type", "text/xml");
-  res.send(response.toString());
+  response.hangup();
+  res.type("text/xml").send(response.toString());
 });
 
-app.post("/voice/incoming", (req, res) => {
-  // Build absolute callback URL — Twilio requires a full URL for 'action'
-  const proto = req.headers["x-forwarded-proto"] || req.protocol;
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  const callbackUrl = `${proto}://${host}/voice/incoming/complete`;
+app.post("/voice/incoming", verifyTwilio, (req, res) => {
+  const callbackUrl = config.publicOrigin + "/voice/incoming/complete";
 
   const response = new VoiceResponse();
   const dial = response.dial({
@@ -122,7 +93,7 @@ app.post("/voice/incoming", (req, res) => {
   res.send(response.toString());
 });
 
-app.post("/voice/incoming/complete", async (req, res) => {
+app.post("/voice/incoming/complete", verifyTwilio, async (req, res) => {
   const dialStatus = req.body.DialCallStatus;
   const callerPhone = req.body.From || "Unknown";
   const duration = parseInt(req.body.DialCallDuration || "0", 10);
@@ -163,7 +134,7 @@ app.post("/voice/incoming/complete", async (req, res) => {
             pool.query("DELETE FROM push_subscriptions WHERE endpoint = $1", [sub.endpoint])
               .catch(() => { });
           } else {
-            console.error("[push] Failed to send to", sub.endpoint, err.message);
+            console.error("[push] Notification delivery failed");
           }
         })
       );
@@ -171,7 +142,7 @@ app.post("/voice/incoming/complete", async (req, res) => {
       console.log(`[push] Sent missed-call notification to ${subs.length} subscriber(s)`);
     }
   } catch (err) {
-    console.error("[/voice/incoming/complete] Failed to log call:", err.message);
+    console.error("[voice] Failed to log call");
   }
 
   const response = new VoiceResponse();
@@ -188,10 +159,8 @@ app.post("/voice/incoming/complete", async (req, res) => {
 
 // ---- Serve React production build ----
 const buildPath = path.join(__dirname, "..", "build");
-app.use(express.static(buildPath));
-app.get("*", (req, res) => {
-  res.sendFile(path.join(buildPath, "index.html"));
-});
+mountFrontend(app, buildPath);
+app.use(safeErrorHandler);
 
 // ---- Start server after DB init ----
 dbInit()
@@ -201,6 +170,6 @@ dbInit()
     );
   })
   .catch((err) => {
-    console.error("DB init failed:", err.message);
+    console.error("DB init failed");
     process.exit(1);
   });

@@ -83,6 +83,10 @@ Here's how Titan compares to popular alternatives:
 
 ---
 
+## Development security notice
+
+**DO NOT MERGE OR DEPLOY this hardening branch.** Outbound calls are disabled; the old upstream instructions below are historical and not approved for a live deployment. Use [the security hardening record](docs/SECURITY-HARDENING-001.md) for isolated QA only. No real Twilio credentials or routing changes.
+
 ## 🚀 Quick Start
 
 ### Prerequisites
@@ -186,7 +190,7 @@ Copy `.env.example` to `.env` and fill in each value:
 | `VAPID_PRIVATE_KEY` | VAPID private key | Generated alongside public key above |
 | `VAPID_MAILTO` | Contact email for push service | `mailto:you@example.com` |
 
-> Generate VAPID keys once and commit them (they're not secrets in the traditional sense — the public key is sent to the browser):
+> Generate VAPID keys locally. Never commit the private key; only the public key is sent to the browser:
 > ```bash
 > npx web-push generate-vapid-keys
 > ```

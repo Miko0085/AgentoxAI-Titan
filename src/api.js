@@ -1,66 +1,49 @@
-// Centralised API helper — adds JWT + uses /titan-api prefix
+// Same-origin server sessions; no application token is exposed to JavaScript.
 const BASE = "/titan-api";
+const request = (path, options = {}) => fetch(path, {
+    ...options,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+});
 
-const getToken = () => localStorage.getItem("titan_token");
+const isAuthenticated = async () => {
+    // Migrate old browser storage without trusting it.
+    try { localStorage.removeItem("titan_token"); } catch {}
+    const res = await request("/auth/session");
+    if (res.status === 401) return false;
+    if (!res.ok) throw new Error("Session check unavailable");
+    return (await res.json()).authenticated === true;
+};
 
-const setToken = (t) => localStorage.setItem("titan_token", t);
-
-const clearToken = () => localStorage.removeItem("titan_token");
-
-const isAuthenticated = () => !!getToken();
-
-const apiFetch = async (path, options = {}) => {
-    const token = getToken();
-    const headers = {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {}),
-    };
-
-    const res = await fetch(`${BASE}${path}`, { ...options, headers });
-
-    // If 401, clear token so login screen shows
+const authenticatedRequest = async (path, options) => {
+    const res = await request(path, options);
     if (res.status === 401) {
-        clearToken();
         window.location.reload();
         throw new Error("Session expired — please log in again");
     }
-
     return res;
 };
+const apiFetch = (path, options = {}) => authenticatedRequest(BASE + path, options);
 
 const login = async (username, password) => {
-    const res = await fetch("/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-    });
+    const res = await request("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
     if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         throw new Error(data.error || "Login failed");
-    }
-    const { token } = await res.json();
-    setToken(token);
-    return token;
-};
-
-// Convenience: authenticated voice token fetch (uses auth header)
-const fetchVoiceToken = async (identity) => {
-    const token = getToken();
-    const res = await fetch(`/voice/token?identity=${encodeURIComponent(identity)}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (res.status === 401) {
-        clearToken();
-        window.location.reload();
-        throw new Error("Unauthorized");
     }
     return res.json();
 };
 
-export { apiFetch, login, logout, isAuthenticated, fetchVoiceToken };
+const fetchVoiceToken = async () => {
+    const res = await authenticatedRequest("/voice/token", { method: "POST", body: "{}" });
+    if (!res.ok) throw new Error("Voice token unavailable");
+    return res.json();
+};
 
-function logout() {
-    clearToken();
+const logout = async () => {
+    const res = await request("/auth/logout", { method: "POST", body: "{}" });
+    if (!res.ok) throw new Error("Sign out failed. Please retry.");
     window.location.reload();
-}
+};
+export { apiFetch, login, logout, isAuthenticated, fetchVoiceToken };

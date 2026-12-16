@@ -29,7 +29,7 @@ router.get("/", async (req, res) => {
         }));
         res.json(formatted);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).set("Cache-Control", "no-store").json({ error: "Internal server error" });
     }
 });
 
